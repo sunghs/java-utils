@@ -1,32 +1,40 @@
 package sunghs.java.utils.validation;
 
-import lombok.extern.slf4j.Slf4j;
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Test;
-import sunghs.java.utils.validation.model.StudentInfo;
-
 import java.util.List;
+import org.junit.jupiter.api.Test;
 
-@Slf4j
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * 호출자가 지정한 키를 기준으로 입력 순서를 유지하며 중복을 제거하는지 확인합니다.<br>
+ * Verifies stable deduplication by a caller-provided key.
+ */
 class DeduplicationUtilsTest {
 
+    /**
+     * null 키를 포함해 키마다 처음 나온 항목을 유지합니다.<br>
+     * The first item for each key wins, including a null key.
+     */
     @Test
-    void duplicationTest() {
-        StudentInfo s1 = new StudentInfo(1, "홍길동", 15);
-        StudentInfo s2 = new StudentInfo(2, "김길동", 12);
-        StudentInfo s3 = new StudentInfo(3, "박길동", 18);
-        StudentInfo s4 = new StudentInfo(4, "이길동", 21);
-        StudentInfo s5 = new StudentInfo(5, "홍길동", 16);
-        StudentInfo s6 = new StudentInfo(6, "최길동", 11);
+    void preservesFirstValuesAndInputOrder() {
+        /**
+         * 중복 제거 테스트에 사용하는 키와 값입니다.<br>
+         * Holds a key and value for the deduplication test.
+         */
+        record Item(String key, int value) {}
+        var first = new Item("b", 1);
+        var unnamed = new Item(null, 2);
+        var last = new Item("a", 3);
+        var items = List.of(first, unnamed, new Item("b", 4), last, new Item(null, 5));
+        assertEquals(List.of(first, unnamed, last), DeduplicationUtils.deduplication(items, Item::key));
+    }
 
-        List<StudentInfo> list = List.of(s1, s2, s3, s4, s5, s6);
-
-        // 이름이 같은 사람은 제거
-        List<StudentInfo> distinct = DeduplicationUtils.deduplication(list, StudentInfo::getName);
-
-        // 학번이 5인 홍길동이 제거 되었으니 size 는 5
-        Assertions.assertEquals(5, distinct.size());
-
-        distinct.forEach(studentInfo -> log.info(studentInfo.toString()));
+    /**
+     * 빈 입력은 빈 결과를 반환합니다.<br>
+     * An empty input produces an empty result.
+     */
+    @Test
+    void acceptsEmptyInput() {
+        assertEquals(List.of(), DeduplicationUtils.deduplication(List.<String>of(), String::length));
     }
 }

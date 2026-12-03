@@ -1,115 +1,46 @@
 package sunghs.java.utils.convert;
 
-import lombok.extern.slf4j.Slf4j;
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
+import sunghs.java.utils.exception.InvalidBinaryInputException;
 
-import java.io.FileNotFoundException;
-import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileChannel.MapMode;
-import java.util.ArrayList;
-import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
 
-@Slf4j
+/**
+ * 비트 순서, 바이트 값 전체의 변환, 입력 검증을 확인합니다.<br>
+ * Verifies bit ordering, byte coverage, and input validation.
+ */
 class BinaryConverterTests {
 
-    private final BinaryConverter binaryConverter = new BinaryConverter(8);
-
-    private String src;
-
-    private String dest;
-
-    @BeforeEach
-    void setUp() {
-        src = "/Users/sunghs/Downloads/test.zip";
-        dest = "/Users/sunghs/Downloads/result.zip";
+    /**
+     * 8비트 폭으로 가능한 모든 바이트 값을 보존합니다.<br>
+     * An eight-bit width retains every possible byte value.
+     */
+    @Test
+    void preservesAllBytePatterns() {
+        byte[] allBytes = new byte[256];
+        for (int index = 0; index < allBytes.length; index++) {
+            allBytes[index] = (byte) index;
+        }
+        var converter = new BinaryConverter();
+        assertArrayEquals(allBytes, converter.convertStringToBinary(converter.convertBinaryToString(allBytes)));
+        assertEquals("10000001", converter.convertBinaryToString(new byte[]{(byte) 129}));
+        assertArrayEquals(new byte[0], converter.convertStringToBinary(""));
     }
 
     /**
-     * 테스트 경로에 파일이 없다면 테스트 실패합니다. 주의
-     *
-     * @throws IOException exception
+     * 폭이 좁으면 상위 비트를 제외하고 잘못된 입력을 거부합니다.<br>
+     * A narrower width masks high bits and rejects malformed input.
      */
     @Test
-    @EnabledOnOs(OS.MAC)
-    void test() throws IOException {
-        RandomAccessFile randomAccessFile1;
-
-        try {
-            randomAccessFile1 = new RandomAccessFile(src, "r");
-        } catch (FileNotFoundException e) {
-            log.info("file not found exception, skip test : {}", src);
-            return;
-        }
-        FileChannel fileChannel1 = randomAccessFile1.getChannel();
-        ByteBuffer byteBuffer1 = ByteBuffer.allocate(64);
-
-        // given
-        List<Byte> zip = new ArrayList<>();
-
-        while (fileChannel1.read(byteBuffer1) != -1) {
-            byteBuffer1.flip();
-            while (byteBuffer1.hasRemaining()) {
-                zip.add(byteBuffer1.get());
-            }
-            byteBuffer1.clear();
-        }
-        randomAccessFile1.close();
-
-        byte[] bytes = new byte[zip.size()];
-
-        for (int i = 0; i < zip.size(); i++) {
-            bytes[i] = zip.get(i);
-        }
-
-        // when (byte -> string)
-        String byteStrings = binaryConverter.convertBinaryToString(bytes);
-
-        // when (string -> byte)
-        byte[] convertedBytes = binaryConverter.convertStringToBinary(byteStrings);
-
-        RandomAccessFile randomAccessFile2 = new RandomAccessFile(dest, "rw");
-        FileChannel fileChannel2 = randomAccessFile2.getChannel();
-        ByteBuffer byteBuffer2 = ByteBuffer.allocate(convertedBytes.length);
-
-        byteBuffer2.put(convertedBytes);
-        byteBuffer2.flip();
-
-        while (byteBuffer2.hasRemaining()) {
-            fileChannel2.write(byteBuffer2);
-        }
-        randomAccessFile2.close();
-
-        // then
-        Assertions.assertTrue(compare(src, dest));
-    }
-
-    boolean compare(String src, String dest) {
-        try (FileChannel sChannel = new RandomAccessFile(src, "r").getChannel();
-             FileChannel dChannel = new RandomAccessFile(dest, "r").getChannel()) {
-
-            if (sChannel.size() != dChannel.size()) {
-                return false;
-            }
-
-            ByteBuffer sBuffer = sChannel.map(MapMode.READ_ONLY, 0, sChannel.size());
-            ByteBuffer dBuffer = sChannel.map(MapMode.READ_ONLY, 0, sChannel.size());
-
-            for (int i = 0; i < sChannel.size(); i++) {
-                if (sBuffer.get(i) != dBuffer.get(i)) {
-                    return false;
-                }
-            }
-            return true;
-        } catch (Exception e) {
-            log.error("error", e);
-            return false;
-        }
+    void masksHighBitsAndChecksInput() {
+        var converter = new BinaryConverter(4);
+        assertEquals("00111111", converter.convertBinaryToString(new byte[]{19, -1}));
+        assertArrayEquals(new byte[]{3, 15}, converter.convertStringToBinary("00111111"));
+        assertThrows(InvalidBinaryInputException.class, () -> converter.convertStringToBinary("100"));
+        InvalidBinaryInputException failure = assertThrows(InvalidBinaryInputException.class, () -> converter.convertStringToBinary("10x1"));
+        assertEquals("binary.digit.invalid", failure.getCode());
+        assertEquals("Invalid binary digit at index 2", failure.getMessage());
+        assertThrows(InvalidBinaryInputException.class, () -> new BinaryConverter(0));
+        assertThrows(InvalidBinaryInputException.class, () -> new BinaryConverter(9));
     }
 }

@@ -1,17 +1,21 @@
 package sunghs.java.utils.cipher.support;
 
-/**
- * @file KisaSeedCbc.java (origin : KISA_SEED_CBC.java)
- * @brief SEED CBC 암호 알고리즘
- * @author Copyright (c) 2013 by KISA
- * @remarks http://seed.kisa.or.kr/
- */
+import sunghs.java.utils.exception.InvalidSeedInputException;
 
+/**
+ * KISA의 SEED CBC 암호 알고리즘 구현입니다. 원본 파일은 KISA_SEED_CBC.java입니다.<br>
+ * Implements the KISA SEED CBC cipher. The original file is KISA_SEED_CBC.java.
+ *
+ * @author Copyright (c) 2013 by KISA
+ * @see <a href="http://seed.kisa.or.kr/">KISA SEED</a>
+ */
 public class KisaSeedCbc {
 
+    // Java의 기본 바이트 순서는 빅 엔디언입니다.
     // DEFAULT : JAVA = BIG_ENDIAN
-    private static int ENDIAN = Common.BIG_ENDIAN;
+    private static final int ENDIAN = Common.BIG_ENDIAN;
 
+    // 치환 상자
     // S-BOX
     private static final int SS0[] = { 0x2989a1a8, 0x05858184, 0x16c6d2d4, 0x13c3d3d0, 0x14445054, 0x1d0d111c,
         0x2c8ca0ac, 0x25052124, 0x1d4d515c, 0x03434340, 0x18081018, 0x1e0e121c, 0x11415150, 0x3cccf0fc, 0x0acac2c8,
@@ -152,9 +156,13 @@ public class KisaSeedCbc {
         return (byte) ((A >> 24) & 0x0ff);
     }
 
+    // 라운드 함수 F를 계산하고 결과를 L에 더합니다.
     // Round function F and adding output of F to L.
+    // L0, L1은 각 라운드의 왼쪽 입력값입니다.
     // L0, L1 : left input values at each round
+    // R0, R1은 각 라운드의 오른쪽 입력값입니다.
     // R0, R1 : right input values at each round
+    // K는 각 라운드의 키입니다.
     // K : round keys at each round
     private static final void SeedRound(int[] T, int LR[], int L0, int L1, int R0, int R1, int[] K, int K_offset) {
         T[0] = LR[R0] ^ K[K_offset + 0];
@@ -179,6 +187,7 @@ public class KisaSeedCbc {
     }
 
     /************************
+     * 키 스케줄에 사용하는 상수
      * Constants for Key schedule
      **************************/
     private static final int KC0 = 0x9e3779b9;
@@ -249,17 +258,26 @@ public class KisaSeedCbc {
 
     private static void KISA_SEED_Encrypt_Block_forCBC(int[] in, int in_offset, int[] out, int out_offset,
         KISA_SEED_KEY ks) {
-        int LR[] = new int[4]; // Iuput/output values at each rounds
-        int T[] = new int[2]; // Temporary variables for round function F
-        int K[] = ks.key_data; // Pointer of round keys
+        // 각 라운드의 입출력값
+        // Iuput/output values at each rounds
+        int LR[] = new int[4];
+        // 라운드 함수 F의 임시 변수
+        // Temporary variables for round function F
+        int T[] = new int[2];
+        // 라운드 키 배열 참조
+        // Pointer of round keys
+        int K[] = ks.key_data;
 
+        // 첫 라운드의 입력값을 설정합니다.
         // Set up input values for first round
         LR[LR_L0] = in[in_offset + 0];
         LR[LR_L1] = in[in_offset + 1];
         LR[LR_R0] = in[in_offset + 2];
         LR[LR_R1] = in[in_offset + 3];
 
+        // 바이트를 빅 엔디언 순서로 재배치합니다.
         // Reorder for big endian
+        // SEED는 기본적으로 리틀 엔디언 순서를 사용합니다.
         // Because SEED use little endian order in default
         if (Common.BIG_ENDIAN != ENDIAN) {
             LR[LR_L0] = EndianChange(LR[LR_L0]);
@@ -268,22 +286,54 @@ public class KisaSeedCbc {
             LR[LR_R1] = EndianChange(LR[LR_R1]);
         }
 
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 0); // Round 1
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 2); // Round 2
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 4); // Round 3
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 6); // Round 4
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 8); // Round 5
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 10); // Round 6
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 12); // Round 7
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 14); // Round 8
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 16); // Round 9
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 18); // Round 10
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 20); // Round 11
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 22); // Round 12
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 24); // Round 13
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 26); // Round 14
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 28); // Round 15
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 30); // Round 16
+        // 1라운드
+        // Round 1
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 0);
+        // 2라운드
+        // Round 2
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 2);
+        // 3라운드
+        // Round 3
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 4);
+        // 4라운드
+        // Round 4
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 6);
+        // 5라운드
+        // Round 5
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 8);
+        // 6라운드
+        // Round 6
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 10);
+        // 7라운드
+        // Round 7
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 12);
+        // 8라운드
+        // Round 8
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 14);
+        // 9라운드
+        // Round 9
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 16);
+        // 10라운드
+        // Round 10
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 18);
+        // 11라운드
+        // Round 11
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 20);
+        // 12라운드
+        // Round 12
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 22);
+        // 13라운드
+        // Round 13
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 24);
+        // 14라운드
+        // Round 14
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 26);
+        // 15라운드
+        // Round 15
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 28);
+        // 16라운드
+        // Round 16
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 30);
 
         if (Common.BIG_ENDIAN != ENDIAN) {
             LR[LR_L0] = EndianChange(LR[LR_L0]);
@@ -292,6 +342,7 @@ public class KisaSeedCbc {
             LR[LR_R1] = EndianChange(LR[LR_R1]);
         }
 
+        // 마지막 라운드의 출력값을 pbData에 복사합니다.
         // Copying output values from last round to pbData
         out[out_offset + 0] = LR[LR_R0];
         out[out_offset + 1] = LR[LR_R1];
@@ -302,16 +353,24 @@ public class KisaSeedCbc {
 
     private static void KISA_SEED_Decrypt_Block_forCBC(int[] in, int in_offset, int[] out, int out_offset,
         KISA_SEED_KEY ks) {
-        int LR[] = new int[4]; // Iuput/output values at each rounds
-        int T[] = new int[2]; // Temporary variables for round function F
-        int K[] = ks.key_data; // Pointer of round keys
+        // 각 라운드의 입출력값
+        // Iuput/output values at each rounds
+        int LR[] = new int[4];
+        // 라운드 함수 F의 임시 변수
+        // Temporary variables for round function F
+        int T[] = new int[2];
+        // 라운드 키 배열 참조
+        // Pointer of round keys
+        int K[] = ks.key_data;
 
+        // 첫 라운드의 입력값을 설정합니다.
         // Set up input values for first round
         LR[LR_L0] = in[in_offset + 0];
         LR[LR_L1] = in[in_offset + 1];
         LR[LR_R0] = in[in_offset + 2];
         LR[LR_R1] = in[in_offset + 3];
 
+        // 바이트를 빅 엔디언 순서로 재배치합니다.
         // Reorder for big endian
         if (Common.BIG_ENDIAN != ENDIAN) {
             LR[LR_L0] = EndianChange(LR[LR_L0]);
@@ -320,22 +379,54 @@ public class KisaSeedCbc {
             LR[LR_R1] = EndianChange(LR[LR_R1]);
         }
 
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 30); // Round 1
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 28); // Round 2
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 26); // Round 3
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 24); // Round 4
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 22); // Round 5
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 20); // Round 6
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 18); // Round 7
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 16); // Round 8
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 14); // Round 9
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 12); // Round 10
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 10); // Round 11
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 8); // Round 12
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 6); // Round 13
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 4); // Round 14
-        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 2); // Round 15
-        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 0); // Round 16
+        // 1라운드
+        // Round 1
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 30);
+        // 2라운드
+        // Round 2
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 28);
+        // 3라운드
+        // Round 3
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 26);
+        // 4라운드
+        // Round 4
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 24);
+        // 5라운드
+        // Round 5
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 22);
+        // 6라운드
+        // Round 6
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 20);
+        // 7라운드
+        // Round 7
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 18);
+        // 8라운드
+        // Round 8
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 16);
+        // 9라운드
+        // Round 9
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 14);
+        // 10라운드
+        // Round 10
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 12);
+        // 11라운드
+        // Round 11
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 10);
+        // 12라운드
+        // Round 12
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 8);
+        // 13라운드
+        // Round 13
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 6);
+        // 14라운드
+        // Round 14
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 4);
+        // 15라운드
+        // Round 15
+        SeedRound(T, LR, LR_L0, LR_L1, LR_R0, LR_R1, K, 2);
+        // 16라운드
+        // Round 16
+        SeedRound(T, LR, LR_R0, LR_R1, LR_L0, LR_L1, K, 0);
 
         if (Common.BIG_ENDIAN != ENDIAN) {
             LR[LR_L0] = EndianChange(LR[LR_L0]);
@@ -344,6 +435,7 @@ public class KisaSeedCbc {
             LR[LR_R1] = EndianChange(LR[LR_R1]);
         }
 
+        // 마지막 라운드의 출력값을 pbData에 복사합니다.
         // Copy output values from last round to pbData
         out[out_offset + 0] = LR[LR_R0];
         out[out_offset + 1] = LR[LR_R1];
@@ -389,25 +481,32 @@ public class KisaSeedCbc {
     }
 
     public static int SEED_CBC_init(KISA_SEED_INFO pInfo, KISA_ENC_DEC enc, byte[] pbszUserKey, byte[] pbszIV) {
-        int ABCD[] = new int[4]; // Iuput/output values at each rounds(각 라운드
-        // 입/출력)
-        int T[] = new int[2]; // Temporary variable
+        // 각 라운드의 입출력값
+        // Iuput/output values at each rounds
+        int ABCD[] = new int[4];
+        // 임시 변수
+        // Temporary variable
+        int T[] = new int[2];
         int K[];
 
         if (null == pInfo || null == pbszUserKey || null == pbszIV)
             return 0;
 
-        K = pInfo.seed_key.key_data; // Pointer of round keys
+        // 라운드 키 배열 참조
+        // Pointer of round keys
+        K = pInfo.seed_key.key_data;
         pInfo.encrypt = enc.value; //
         Common.memcpy(pInfo.ivec, pbszIV, 16, ENDIAN);
         pInfo.last_block_flag = pInfo.buffer_length = 0;
 
+        // 키 스케줄의 입력값을 설정합니다.
         // Set up input values for Key Schedule
         ABCD[ABCD_A] = Common.byte_to_int(pbszUserKey, 0 * 4, ENDIAN);
         ABCD[ABCD_B] = Common.byte_to_int(pbszUserKey, 1 * 4, ENDIAN);
         ABCD[ABCD_C] = Common.byte_to_int(pbszUserKey, 2 * 4, ENDIAN);
         ABCD[ABCD_D] = Common.byte_to_int(pbszUserKey, 3 * 4, ENDIAN);
 
+        // 바이트를 빅 엔디언 순서로 재배치합니다.
         // Reorder for big endian
         if (Common.BIG_ENDIAN != ENDIAN) {
             ABCD[ABCD_A] = EndianChange(ABCD[ABCD_A]);
@@ -416,6 +515,7 @@ public class KisaSeedCbc {
             ABCD[ABCD_D] = EndianChange(ABCD[ABCD_D]);
         }
 
+        // i번째 라운드 키 K_i,0과 K_i,1은 각각 K[2*(i-1)]과 K[2*i-1]에 해당합니다.
         // i-th round keys( K_i,0 and K_i,1 ) are denoted as K[2*(i-1)] and
         // K[2*i-1], respectively
         RoundKeyUpdate0(T, K, 0, ABCD, KC0); // K_1,0 and K_1,1
@@ -481,6 +581,9 @@ public class KisaSeedCbc {
             Common.memcpy(pInfo.ivec, pdwXOR, pdwXOR_offset, BLOCK_SIZE_SEED);
             Common.memcpy(pInfo.cbc_buffer, in, in_offset, pInfo.buffer_length);
         } else {
+            if (inLen < BLOCK_SIZE_SEED || inLen % BLOCK_SIZE_SEED != 0)
+                return 0;
+
             pdwXOR = pInfo.ivec;
             in_offset = 0;
             out_offset = 0;
@@ -538,6 +641,14 @@ public class KisaSeedCbc {
             nPaddngLeng = Common.get_byte_for_int(pInfo.cbc_last_block, BLOCK_SIZE_SEED - 1, ENDIAN);
 
             if (nPaddngLeng > 0 && nPaddngLeng <= BLOCK_SIZE_SEED) {
+                int mismatch = 0;
+                for (i = 1; i <= nPaddngLeng; i++) {
+                    mismatch |= Common.get_byte_for_int(pInfo.cbc_last_block, BLOCK_SIZE_SEED - i, ENDIAN)
+                        ^ nPaddngLeng;
+                }
+                if (mismatch != 0)
+                    return 0;
+
                 for (i = nPaddngLeng; i > 0; i--) {
                     Common.set_byte_for_int(out, out_offset - i, (byte) 0x00, ENDIAN);
                 }
@@ -553,6 +664,7 @@ public class KisaSeedCbc {
 
     public static byte[] SEED_CBC_Encrypt(byte[] pbszUserKey, byte[] pbszIV, byte[] message, int message_offset,
         int message_length) {
+        validateMessage(pbszUserKey, pbszIV, message, message_offset, message_length);
         KISA_SEED_INFO info = new KISA_SEED_INFO();
         int[] outbuf;
         int[] data;
@@ -592,6 +704,11 @@ public class KisaSeedCbc {
 
     public static byte[] SEED_CBC_Decrypt(byte[] pbszUserKey, byte[] pbszIV, byte[] message, int message_offset,
         int message_length) {
+        if (message_length <= 0 || message_length % BLOCK_SIZE_SEED != 0) {
+            return null;
+        }
+        validateMessage(pbszUserKey, pbszIV, message, message_offset, message_length);
+
         KISA_SEED_INFO info = new KISA_SEED_INFO();
         int[] outbuf;
         int[] data;
@@ -603,11 +720,6 @@ public class KisaSeedCbc {
         byte[] pbszCipherText = new byte[message_length];
         System.arraycopy(message, message_offset, pbszCipherText, 0, message_length);
         int nCipherTextLen = pbszCipherText.length;
-
-        if ((nCipherTextLen % BLOCK_SIZE_SEED) != 0) {
-            byte result[] = null;
-            return result;
-        }
 
         byte[] newpbszCipherText = new byte[nCipherTextLen];
         Common.arraycopy(newpbszCipherText, pbszCipherText, nCipherTextLen);
@@ -646,6 +758,17 @@ public class KisaSeedCbc {
 
     }
 
+    private static void validateMessage(byte[] key, byte[] iv, byte[] message, int offset, int length) {
+        if (key == null || key.length < BLOCK_SIZE_SEED || iv == null || iv.length < BLOCK_SIZE_SEED
+                || message == null || offset < 0 || length < 0 || offset > message.length - length) {
+            throw new InvalidSeedInputException();
+        }
+    }
+
+    /**
+     * SEED 작업이 암호화인지 복호화인지 지정합니다.<br>
+     * Specifies whether a SEED operation encrypts or decrypts.
+     */
     public static final class KISA_ENC_DEC {
         public static final int _KISA_DECRYPT = 0;
         public static final int _KISA_ENCRYPT = 1;
@@ -661,6 +784,10 @@ public class KisaSeedCbc {
 
     }
 
+    /**
+     * SEED 라운드 키를 저장합니다.<br>
+     * Stores the SEED round keys.
+     */
     public static final class KISA_SEED_KEY {
         public int[] key_data = new int[32];
 
@@ -671,6 +798,10 @@ public class KisaSeedCbc {
         }
     }
 
+    /**
+     * SEED CBC 처리에 필요한 키와 중간 상태를 저장합니다.<br>
+     * Stores the key and intermediate state for SEED CBC processing.
+     */
     public static final class KISA_SEED_INFO {
         public int encrypt;
         public int ivec[] = new int[4];
@@ -692,6 +823,10 @@ public class KisaSeedCbc {
 
     }
 
+    /**
+     * SEED 구현에 필요한 배열과 바이트 순서 연산을 제공합니다.<br>
+     * Provides array and byte-order operations for the SEED implementation.
+     */
     public static class Common {
 
         public static final int BIG_ENDIAN = 0;
@@ -845,8 +980,10 @@ public class KisaSeedCbc {
             return x + INT_RANGE_MAX;
         }
 
+        // 패딩 방식은 PKCS #7입니다.
         // Padding : PKSC #7
         // 출력 : PADDING 후 길이(바이트단위)
+        // Output length after padding in bytes.
         public static int Padding(byte[] pbData, byte[] padData, int length) {
             int i;
             int padvalue = 16 - (length % 16);
@@ -860,6 +997,7 @@ public class KisaSeedCbc {
         }
 
         // 1블럭(128비트 XOR)
+        // XOR one 128-bit block.
         public static void BLOCK_XOR_PROPOSAL(int[] OUT_VALUE, int out_value_offset, int[] IN_VALUE1,
             int in_value1_offset, int[] IN_VALUE2, int in_value2_offset) {
             OUT_VALUE[out_value_offset
@@ -879,25 +1017,32 @@ public class KisaSeedCbc {
     }
 
     public static int SeedRoundKey(KISA_SEED_INFO pInfo, KISA_ENC_DEC enc, byte[] pbszUserKey, byte[] pbszIV) {
-        int ABCD[] = new int[4]; // Iuput/output values at each rounds(각 라운드
-        // 입/출력)
-        int T[] = new int[2]; // Temporary variable
+        // 각 라운드의 입출력값
+        // Iuput/output values at each rounds
+        int ABCD[] = new int[4];
+        // 임시 변수
+        // Temporary variable
+        int T[] = new int[2];
         int K[];
 
         if (null == pInfo || null == pbszUserKey || null == pbszIV)
             return 0;
 
-        K = pInfo.seed_key.key_data; // Pointer of round keys
+        // 라운드 키 배열 참조
+        // Pointer of round keys
+        K = pInfo.seed_key.key_data;
         pInfo.encrypt = enc.value; //
         Common.memcpy(pInfo.ivec, pbszIV, 16, ENDIAN);
         pInfo.last_block_flag = pInfo.buffer_length = 0;
 
+        // 키 스케줄의 입력값을 설정합니다.
         // Set up input values for Key Schedule
         ABCD[ABCD_A] = Common.byte_to_int(pbszUserKey, 0 * 4, ENDIAN);
         ABCD[ABCD_B] = Common.byte_to_int(pbszUserKey, 1 * 4, ENDIAN);
         ABCD[ABCD_C] = Common.byte_to_int(pbszUserKey, 2 * 4, ENDIAN);
         ABCD[ABCD_D] = Common.byte_to_int(pbszUserKey, 3 * 4, ENDIAN);
 
+        // 바이트를 빅 엔디언 순서로 재배치합니다.
         // Reorder for big endian
         if (Common.BIG_ENDIAN != ENDIAN) {
             ABCD[ABCD_A] = EndianChange(ABCD[ABCD_A]);
@@ -906,6 +1051,7 @@ public class KisaSeedCbc {
             ABCD[ABCD_D] = EndianChange(ABCD[ABCD_D]);
         }
 
+        // i번째 라운드 키 K_i,0과 K_i,1은 각각 K[2*(i-1)]과 K[2*i-1]에 해당합니다.
         // i-th round keys( K_i,0 and K_i,1 ) are denoted as K[2*(i-1)] and
         // K[2*i-1], respectively
         RoundKeyUpdate0(T, K, 0, ABCD, KC0); // K_1,0 and K_1,1
@@ -1066,6 +1212,7 @@ public class KisaSeedCbc {
          * /*****************************************************************
          * /*****************************************************************
          * 방법2
+         * Method 2
          ******************************************************************/
 
         PLAINTEXT_LENGTH = 14;
@@ -1082,9 +1229,11 @@ public class KisaSeedCbc {
 
         /************************************************************************************************
          * 첫번째
+         * First test vector
          */
 
         // 암호화
+        // Encryption
 
         KISA_SEED_INFO info = new KISA_SEED_INFO();
         int[] data;
@@ -1101,7 +1250,9 @@ public class KisaSeedCbc {
 
         SEED_CBC_init(info, KISA_ENC_DEC.KISA_ENCRYPT, pbUserKey, bszIV);
 
-        int process_blockLeng = BLOCK_SIZE_SEED * 2; // 한번에 처리할 BLOCK
+        // 한번에 처리할 BLOCK
+        // Block length processed at a time
+        int process_blockLeng = BLOCK_SIZE_SEED * 2;
 
         int[] outbuf = new int[process_blockLeng / 4];
 
@@ -1144,6 +1295,7 @@ public class KisaSeedCbc {
         info = null;
 
         // 복호화
+        // Decryption
 
         info = new KISA_SEED_INFO();
         CIPHERTEXT_LENGTH = 16;
@@ -1225,6 +1377,7 @@ public class KisaSeedCbc {
 
         /*******************************************************************************************************
          * 두번째 t.v
+         * Second test vector
          */
 
         info = new KISA_SEED_INFO();
@@ -1239,7 +1392,9 @@ public class KisaSeedCbc {
 
         SEED_CBC_init(info, KISA_ENC_DEC.KISA_ENCRYPT, pbUserKey, bszIV);
 
-        process_blockLeng = BLOCK_SIZE_SEED * 2; // 한번에 처리할 BLOCK
+        // 한번에 처리할 BLOCK
+        // Block length processed at a time
+        process_blockLeng = BLOCK_SIZE_SEED * 2;
 
         outbuf = new int[process_blockLeng / 4];
         pbszPlainText = new byte[process_blockLeng];
@@ -1288,9 +1443,11 @@ public class KisaSeedCbc {
 
         /**
          * 복호화
+         * Decryption
          */
 
         // 복호화
+        // Decryption
 
         info = new KISA_SEED_INFO();
         CIPHERTEXT_LENGTH = 16;
@@ -1369,6 +1526,7 @@ public class KisaSeedCbc {
 
         /*******************************************************************************************************
          * 세번째 t.v
+         * Third test vector
          */
 
         PLAINTEXT_LENGTH = 16;
@@ -1381,7 +1539,9 @@ public class KisaSeedCbc {
 
         SEED_CBC_init(info, KISA_ENC_DEC.KISA_ENCRYPT, pbUserKey, bszIV);
 
-        process_blockLeng = BLOCK_SIZE_SEED * 2; // 한번에 처리할 BLOCK
+        // 한번에 처리할 BLOCK
+        // Block length processed at a time
+        process_blockLeng = BLOCK_SIZE_SEED * 2;
 
         outbuf = new int[process_blockLeng / 4];
         pbszPlainText = new byte[process_blockLeng];
@@ -1430,9 +1590,11 @@ public class KisaSeedCbc {
 
         /**
          * 복호화
+         * Decryption
          */
 
         // 복호화
+        // Decryption
 
         info = new KISA_SEED_INFO();
         CIPHERTEXT_LENGTH = 32;
@@ -1511,6 +1673,7 @@ public class KisaSeedCbc {
 
         /*******************************************************************************************************
          * 네번째 t.v
+         * Fourth test vector
          */
 
         PLAINTEXT_LENGTH = 18;
@@ -1523,7 +1686,9 @@ public class KisaSeedCbc {
 
         SEED_CBC_init(info, KISA_ENC_DEC.KISA_ENCRYPT, pbUserKey, bszIV);
 
-        process_blockLeng = BLOCK_SIZE_SEED * 2; // 한번에 처리할 BLOCK
+        // 한번에 처리할 BLOCK
+        // Block length processed at a time
+        process_blockLeng = BLOCK_SIZE_SEED * 2;
 
         outbuf = new int[process_blockLeng / 4];
         pbszPlainText = new byte[process_blockLeng];
@@ -1572,9 +1737,11 @@ public class KisaSeedCbc {
 
         /**
          * 복호화
+         * Decryption
          */
 
         // 복호화
+        // Decryption
 
         info = new KISA_SEED_INFO();
         CIPHERTEXT_LENGTH = 32;

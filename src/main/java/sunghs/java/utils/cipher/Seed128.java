@@ -1,51 +1,63 @@
 package sunghs.java.utils.cipher;
 
-import java.nio.charset.Charset;
+import sunghs.java.utils.exception.DecryptionException;
+import sunghs.java.utils.exception.InvalidCipherKeyException;
+import sunghs.java.utils.exception.JavaUtilsException;
+
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
-import java.util.Optional;
-import java.util.function.Predicate;
 import sunghs.java.utils.cipher.support.KisaSeedCbc;
 
 /**
- * SEED-128 암호화
- *
- * @author https://sunghs.tistory.com
- * @see <a href="https://github.com/sunghs/java-utils">source</a>
+ * 기존 데이터와의 호환을 위해 원래의 고정 IV를 사용하는 SEED-128 CBC입니다.<br>
+ * SEED-128 CBC with the original fixed IV for legacy interoperability.
  */
 public class Seed128 {
 
-    private static final Charset ENCODING_TYPE = StandardCharsets.UTF_8;
+    private static final int BLOCK_BYTES = 16;
+
+    private static final byte[] INIT_VECTOR = {
+        (byte) 0x26, (byte) 0x8d, (byte) 0x66, (byte) 0xa7, (byte) 0x35, (byte) 0xa8,
+        (byte) 0x1a, (byte) 0x81, (byte) 0x6f, (byte) 0xba, (byte) 0xd9, (byte) 0xfa,
+        (byte) 0x36, (byte) 0x16, (byte) 0x25, (byte) 0x01
+    };
 
     private final byte[] key;
 
-    private final byte INIT_VECTOR[] = {
-        (byte) 0x026, (byte) 0x08d, (byte) 0x066, (byte) 0x0a7, (byte) 0x035, (byte) 0x0a8,
-        (byte) 0x01a, (byte) 0x081, (byte) 0x06f, (byte) 0x0ba, (byte) 0x0d9, (byte) 0x0fa,
-        (byte) 0x036, (byte) 0x016, (byte) 0x025, (byte) 0x001
-    };
-
+    /**
+     * 원래 16자 키를 UTF-8로 인코딩한 뒤 앞의 16바이트를 사용합니다.<br>
+     * Uses the first 16 UTF-8 bytes of the original 16-character key.
+     */
     public Seed128(final String key) {
-        validation(key);
-        this.key = key.getBytes(ENCODING_TYPE);
+        if (key == null || key.isBlank() || key.length() != BLOCK_BYTES) {
+            throw InvalidCipherKeyException.seed128();
+        }
+
+        this.key = Arrays.copyOf(key.getBytes(StandardCharsets.UTF_8), BLOCK_BYTES);
     }
 
     public String encrypt(final String str) {
-        byte[] strBytes = str.getBytes(ENCODING_TYPE);
-        byte[] encrypted = KisaSeedCbc.SEED_CBC_Encrypt(this.key, this.INIT_VECTOR, strBytes, 0, strBytes.length);
-        return new String(Base64.getEncoder().encode(encrypted), ENCODING_TYPE);
+        byte[] bytes = JavaUtilsException.requireNonNull(str, "str").getBytes(StandardCharsets.UTF_8);
+        return Base64.getEncoder()
+            .encodeToString(KisaSeedCbc.SEED_CBC_Encrypt(key, INIT_VECTOR, bytes, 0, bytes.length));
     }
 
     public String decrypt(final String str) {
-        byte[] decoded = Base64.getDecoder().decode(str.getBytes(ENCODING_TYPE));
-        byte[] decrypted = KisaSeedCbc.SEED_CBC_Decrypt(this.key, this.INIT_VECTOR, decoded, 0, decoded.length);
-        return new String(decrypted, ENCODING_TYPE);
-    }
+        JavaUtilsException.requireNonNull(str, "str");
+        byte[] bytes;
 
-    private void validation(final String key) {
-        Optional.ofNullable(key)
-            .filter(Predicate.not(String::isBlank))
-            .filter(Predicate.not(s -> s.length() != 16))
-            .orElseThrow(IllegalArgumentException::new);
+        try {
+            bytes = Base64.getDecoder().decode(str);
+        } catch (IllegalArgumentException e) {
+            throw DecryptionException.invalidSeedCiphertext(e);
+        }
+
+        byte[] decrypted = KisaSeedCbc.SEED_CBC_Decrypt(key, INIT_VECTOR, bytes, 0, bytes.length);
+        if (decrypted == null) {
+            throw DecryptionException.invalidSeedCiphertext(null);
+        }
+
+        return new String(decrypted, StandardCharsets.UTF_8);
     }
 }

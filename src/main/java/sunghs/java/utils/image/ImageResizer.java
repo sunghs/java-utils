@@ -1,39 +1,32 @@
 package sunghs.java.utils.image;
 
+import sunghs.java.utils.exception.ImageTransformException;
+import sunghs.java.utils.exception.InvalidImageDimensionsException;
+import sunghs.java.utils.exception.JavaUtilsException;
+
 import java.awt.geom.AffineTransform;
 import java.awt.image.AffineTransformOp;
 import java.awt.image.BufferedImage;
 
 /**
- * 이미지 리사이징
- * @author https://sunghs.tistory.com
- * @see <a href="https://github.com/sunghs/java-utils">source</a>
+ * 바이큐빅 보간으로 이미지 크기를 조절합니다.<br>
+ * Resizes an image with bicubic interpolation.
  */
 public class ImageResizer {
 
     public static final int MAX_SCALE_SIZE = 10000;
 
-    /**
-     * @param image 원본
-     * @param w     리사이징 가로 (px)
-     * @param h     리사이징 세로 (px)
-     * @return reiszed buffered image
-     */
     public BufferedImage resize(final BufferedImage image, int w, int h) {
-        final int ow = image.getWidth();
-        final int oh = image.getHeight();
+        if (w < 1 || h < 1) {
+            throw new InvalidImageDimensionsException();
+        }
+        JavaUtilsException.requireNonNull(image, "image");
 
-        w = Math.min(w, MAX_SCALE_SIZE);
-        h = Math.min(h, MAX_SCALE_SIZE);
-
-        double sw = (double) w / (double) ow;
-        double sh = (double) h / (double) oh;
-
-        BufferedImage resize = new BufferedImage(w, h, image.getType());
-
-        AffineTransform transForm = new AffineTransform();
-        transForm.scale(sw, sh);
-        AffineTransformOp transformOp = new AffineTransformOp(transForm, AffineTransformOp.TYPE_BICUBIC);
-        return transformOp.filter(image, resize);
+        int width = Math.min(w, MAX_SCALE_SIZE);
+        int height = Math.min(h, MAX_SCALE_SIZE);
+        AffineTransform scale = AffineTransform.getScaleInstance(
+            (double) width / image.getWidth(), (double) height / image.getHeight());
+        AffineTransformOp operation = new AffineTransformOp(scale, AffineTransformOp.TYPE_BICUBIC);
+        return ImageFileUtils.transform(image, operation, width, height, 0, ImageTransformException::resizeFailed);
     }
 }

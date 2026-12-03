@@ -1,63 +1,54 @@
 package sunghs.java.utils.cipher;
 
-import lombok.extern.slf4j.Slf4j;
-import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.Test;
-
-import javax.crypto.BadPaddingException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import javax.crypto.Cipher;
 import javax.crypto.IllegalBlockSizeException;
-import java.security.InvalidKeyException;
-import java.security.KeyPair;
-import java.security.PrivateKey;
-import java.security.PublicKey;
-import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import sunghs.java.utils.exception.EncryptionException;
+import sunghs.java.utils.exception.InvalidCipherKeyException;
 
-@Slf4j
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * RSA 키 직렬화와 두 가지 암호화 형식을 확인합니다.<br>
+ * Covers RSA key serialization and the two encryption formats.
+ */
 class RsaTest {
 
+    /**
+     * 공개 API로 저장된 키와 PKCS#1 암호문을 읽을 수 있습니다.<br>
+     * Stored keys and PKCS#1 ciphertext can be read through the public API.
+     */
     @Test
-    void createKeyPair() {
-        KeyPair keyPair = Rsa.generateKey(1024);
-        Optional.ofNullable(keyPair).ifPresent(k -> {
-            PublicKey publicKey = k.getPublic();
-            PrivateKey privateKey = k.getPrivate();
-
-            log.info("public : {}", Rsa.encodeKey(publicKey));
-            log.info("private : {}", Rsa.encodeKey(privateKey));
-        });
+    void readsPkcs1CiphertextWithDecodedKeys() throws Exception {
+        var keys = Rsa.generateKey(2048);
+        var publicKey = Rsa.decodePublicKey(Rsa.encodeKey(keys.getPublic()));
+        var privateKey = Rsa.decodePrivateKey(Rsa.encodeKey(keys.getPrivate()));
+        var jdk = Cipher.getInstance("RSA/ECB/PKCS1Padding");
+        jdk.init(Cipher.ENCRYPT_MODE, publicKey);
+        String message = "문서";
+        String fixture = Base64.getEncoder().encodeToString(jdk.doFinal(message.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(message, new Rsa(privateKey).decrypt(fixture));
+        jdk.init(Cipher.DECRYPT_MODE, privateKey);
+        byte[] encrypted = Base64.getDecoder().decode(new Rsa(publicKey).encrypt(message));
+        assertEquals(message, new String(jdk.doFinal(encrypted), StandardCharsets.UTF_8));
     }
 
+    /**
+     * OAEP는 2048비트 키와 SHA-256 조합의 최대 길이를 허용하고 더 긴 입력은 거부합니다.<br>
+     * OAEP accepts the SHA-256 boundary for a 2048-bit key and rejects larger inputs.
+     */
     @Test
-    void test() {
-        KeyPair keyPair = Rsa.generateKey(2048);
-        Optional.ofNullable(keyPair).ifPresent(k -> {
-            PublicKey publicKey = k.getPublic();
-            PrivateKey privateKey = k.getPrivate();
-
-            Rsa rsaForPublic = new Rsa(publicKey);
-            Rsa rsaForPrivate = new Rsa(privateKey);
-
-            /*
-            평문은 public key로 암호화하고, private key로 복호화 한다.
-
-            RSA 는 반대로 public 복호화, private 암호화가 가능하지만,
-            대부분 암호화 하는 키를 공개키(public)로, 복호화 하는 키를 개인키(private) 정의 하기 때문에
-            public으로 암호화, private으로 복호화 한다.
-             */
-
-            // given
-            String plain = "test 1234567890 가나다라마바사아자차카타파하";
-
-            try {
-                String encrypted = rsaForPublic.encrypt(plain);
-                log.info("encrypted : {}", encrypted);
-                String decrypted = rsaForPrivate.decrypt(encrypted);
-                log.info("decrypted : {}", decrypted);
-
-                Assertions.assertEquals(decrypted, plain);
-            } catch (InvalidKeyException | BadPaddingException | IllegalBlockSizeException e) {
-                e.printStackTrace();
-            }
-        });
+    void enforcesOaepMessageSize() throws Exception {
+        var keys = Rsa.generateKey(2048);
+        var encryptor = new Rsa(keys.getPublic());
+        var decryptor = new Rsa(keys.getPrivate());
+        String limit = "x".repeat(190);
+        assertEquals(limit, decryptor.decryptOaep(encryptor.encryptOaep(limit)));
+        EncryptionException failure = assertThrows(EncryptionException.class, () -> encryptor.encryptOaep(limit + "x"));
+        assertEquals("cipher.encrypt.failed", failure.getCode());
+        assertInstanceOf(IllegalBlockSizeException.class, failure.getCause());
+        assertThrows(InvalidCipherKeyException.class, () -> decryptor.encryptOaep(limit));
     }
 }

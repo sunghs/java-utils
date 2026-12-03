@@ -1,25 +1,28 @@
 package sunghs.java.utils.cipher;
 
-import lombok.extern.slf4j.Slf4j;
-import org.junit.jupiter.api.Assertions;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import org.junit.jupiter.api.Test;
 
-@Slf4j
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * 해시 인코딩과 UTF-8 입력 처리를 확인합니다.<br>
+ * Verifies digest encoding and UTF-8 input.
+ */
 class HashCipherTest {
 
-    String plain = "this is plain text. 이건 평문 입니다.";
-
+    /**
+     * 여러 언어가 섞인 문자열의 해시가 두 메서드 모두 JDK 결과와 일치합니다.<br>
+     * Both digest methods match the JDK for a multilingual string.
+     */
     @Test
-    void md5Test() {
-        String hash = HashCipher.toMd5(plain);
-        assert hash != null;
-        Assertions.assertEquals("7169734D00087E487FF362FE8D14234F", hash.toUpperCase());
-    }
-
-    @Test
-    void sha256Test() {
-        String hash = HashCipher.toSha256(plain);
-        assert hash != null;
-        Assertions.assertEquals("CBEE28CB9D02F3E92E8DA297FA1FFA464BE85799A74E16526DB9DB7591B231EC", hash.toUpperCase());
+    void encodesDigestsInLowercaseHex() throws Exception {
+        String input = "문자열 🔑";
+        byte[] bytes = input.getBytes(StandardCharsets.UTF_8);
+        assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(bytes)), HashCipher.toMd5(input));
+        assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
+            HashCipher.toSha256(input));
     }
 }

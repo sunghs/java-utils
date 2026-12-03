@@ -1,45 +1,19 @@
-import java.nio.charset.StandardCharsets
-
-buildscript {
-    ext {
-        // 2021-12-23
-        lombokVersion = "1.18.22"
-        apacheCommonsTextVersion = "1.8"
-        apachePoiOoxmlVersion = "4.1.2"
-        junit5Version = "5.8.1"
-        logbackVersion = "1.2.9"
-        springVersion = "5.3.14"
-    }
-}
-
 plugins {
-    id 'java'
     id 'java-library'
 }
 
-group = "sunghs"
-archivesBaseName = "java-utils"
-version = "1.0.0"
+group = 'sunghs'
+version = '1.0.0'
 
-sourceCompatibility = JavaVersion.VERSION_11
-targetCompatibility = JavaVersion.VERSION_11
-
-configurations.all {
-    resolutionStrategy {
-        failOnVersionConflict()
-        cacheDynamicVersionsFor 0, 'seconds'
-        cacheChangingModulesFor 0, 'seconds'
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
     }
 }
 
-tasks.withType(JavaCompile){
-    options.encoding = StandardCharsets.UTF_8
-}
-
-wrapper {
-    // 2021-12-23
-    gradleVersion = "7.3"
-    distributionUrl = "https://services.gradle.org/distributions/gradle-$gradleVersion-bin.zip"
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
 }
 
 repositories {
@@ -47,30 +21,18 @@ repositories {
 }
 
 dependencies {
-    annotationProcessor("org.projectlombok:lombok:${lombokVersion}")
-    implementation("org.springframework:spring-core:${springVersion}")
-    implementation("org.apache.commons:commons-text:${apacheCommonsTextVersion}")
-    implementation("org.projectlombok:lombok:${lombokVersion}")
-    implementation("org.apache.poi:poi-ooxml:${apachePoiOoxmlVersion}")
-    // 2021-12-23
-    // spring 의존성 제거 후 필요한 slf4j 파사드 구현체 추가
-    implementation("ch.qos.logback:logback-core:${logbackVersion}")
-    implementation("ch.qos.logback:logback-classic:${logbackVersion}")
-
-    // test
-    testAnnotationProcessor("org.projectlombok:lombok:${lombokVersion}")
-    testImplementation("org.junit.jupiter:junit-jupiter:${junit5Version}")
+    api 'org.springframework:spring-core:7.0.11'
+    implementation 'org.apache.poi:poi-ooxml:6.0.0'
+    implementation 'org.slf4j:slf4j-api:2.0.17'
+    compileOnly 'org.projectlombok:lombok:1.18.36'
+    annotationProcessor 'org.projectlombok:lombok:1.18.36'
+    testCompileOnly 'org.projectlombok:lombok:1.18.36'
+    testAnnotationProcessor 'org.projectlombok:lombok:1.18.36'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.17'
 }
 
 test {
     useJUnitPlatform()
-    outputs.upToDateWhen {
-        false
-    }
-}
-
-jar {
-    dependsOn test
-    archiveBaseName = project.archivesBaseName
-    archiveVersion = project.version
 }

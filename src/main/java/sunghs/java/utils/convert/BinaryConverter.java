@@ -1,72 +1,64 @@
 package sunghs.java.utils.convert;
 
+import sunghs.java.utils.exception.InvalidBinaryInputException;
+import sunghs.java.utils.exception.JavaUtilsException;
+
 /**
- * binary byte를 문자열로 손실 없이 변환 해주는 컨버터
- *
- * @author https://sunghs.tistory.com
- * @see <a href="https://github.com/sunghs/java-utils">source</a>
+ * 각 바이트의 하위 1~8비트를 인코딩합니다. 기본값인 8비트는 정보 손실 없이 변환합니다.<br>
+ * Encodes the low 1 to 8 bits of each byte. The default width of 8 is lossless.
  */
 public class BinaryConverter {
 
     private final int bitCount;
 
-    private final StringBuffer bitString;
-
     public BinaryConverter() {
-        this(8);
+        this(Byte.SIZE);
     }
 
     public BinaryConverter(int bitCount) {
+        if (bitCount < 1 || bitCount > Byte.SIZE) {
+            throw InvalidBinaryInputException.invalidWidth();
+        }
+
         this.bitCount = bitCount;
-        this.bitString = new StringBuffer("0".repeat(Math.max(0, bitCount)));
     }
 
-    /**
-     * binary byte를 String 문자열로 변환
-     * @param bytes binary bytes
-     * @return String
-     */
     public String convertBinaryToString(final byte[] bytes) {
-        StringBuilder result = new StringBuilder();
-        for (byte b : bytes) {
-            result.append(byteToBitString(b));
+        int length = JavaUtilsException.requireNonNull(bytes, "bytes").length;
+        if (length > Integer.MAX_VALUE / bitCount) {
+            throw InvalidBinaryInputException.outputTooLong();
         }
+
+        StringBuilder result = new StringBuilder(length * bitCount);
+        for (byte value : bytes) {
+            for (int bit = bitCount - 1; bit >= 0; bit--) {
+                result.append((value >>> bit) & 1);
+            }
+        }
+
         return result.toString();
     }
 
-    private String byteToBitString(final byte b) {
-        StringBuilder byteString = new StringBuilder(this.bitString.toString());
-        for (int bit = 0; bit < bitCount; bit++) {
-            if (((b >> bit) & 1) > 0) {
-                byteString.setCharAt((bitCount - 1) - bit, '1');
-            }
-        }
-        return byteString.toString();
-    }
-
-    /**
-     * 변환 된 String 문자열을 다시 binary byte로 변환
-     * @param byteStrings byteStrings
-     * @return binary bytes
-     */
     public byte[] convertStringToBinary(final String byteStrings) {
-        int repeatCount = byteStrings.length() / bitCount;
-        byte[] result = new byte[repeatCount];
-        for (int idx = 1; idx < repeatCount; idx++) {
-            int begin = (idx - 1) * bitCount;
-            int end = idx * bitCount;
-            String byteString = byteStrings.substring(begin, end);
-            result[idx - 1] = bitStringToByte(byteString);
+        JavaUtilsException.requireNonNull(byteStrings, "byteStrings");
+        if (byteStrings.length() % bitCount != 0) {
+            throw InvalidBinaryInputException.invalidLength();
         }
-        return result;
-    }
 
-    private byte bitStringToByte(final String byteString) {
-        byte b = 0;
-        for (int idx = 0; idx < bitCount; idx++) {
-            byte value = (byte) ((byteString.charAt(bitCount - 1 - idx) == '1') ? (1 << idx) : 0);
-            b = (byte) (value | b);
+        byte[] result = new byte[byteStrings.length() / bitCount];
+        int offset = 0;
+        for (int index = 0; index < result.length; index++) {
+            int value = 0;
+            for (int bit = 0; bit < bitCount; bit++) {
+                char digit = byteStrings.charAt(offset++);
+                if (digit != '0' && digit != '1') {
+                    throw InvalidBinaryInputException.invalidDigit(offset - 1);
+                }
+                value = (value << 1) | (digit - '0');
+            }
+            result[index] = (byte) value;
         }
-        return b;
+
+        return result;
     }
 }

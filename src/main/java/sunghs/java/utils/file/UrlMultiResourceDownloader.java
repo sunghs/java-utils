@@ -1,141 +1,242 @@
 package sunghs.java.utils.file;
 
+import sunghs.java.utils.exception.DownloadException;
+import sunghs.java.utils.exception.FileMergeException;
+import sunghs.java.utils.exception.FileOperationInterruptedException;
+import sunghs.java.utils.exception.InvalidDownloadConfigurationException;
+import sunghs.java.utils.exception.JavaUtilsException;
+
 import lombok.Builder;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import sunghs.java.utils.file.exception.InvalidResourceContextException;
 
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.net.URL;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.math.BigInteger;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * 리소스 이름에 일정한 숫자규칙이 있는 여러 파일 (ex : *.ts) 을 병렬로 내려 받는 다운로더
- *
- * @author https://sunghs.tistory.com
- * @literal ex) https://cdn.example.com/test{#0-100#}
- * @see <a href="https://github.com/sunghs/java-utils">source</a>
+ * 시작과 끝 번호를 모두 포함한 리소스 범위를 지정한 동시 작업 수 안에서 다운로드합니다.<br>
+ * Downloads an inclusive range of numbered resources with bounded parallelism.
  */
 @Slf4j
 public class UrlMultiResourceDownloader {
 
-    private final List<String> urls;
+    private static final Pattern NUMBER = Pattern.compile("[0-9]+");
 
-    private final ExecutorService worker;
-
-    private UrlMultiResourceContext urlMultiResourceContext;
+    private final int workerLimit;
+    private volatile UrlMultiResourceContext urlMultiResourceContext;
 
     public UrlMultiResourceDownloader() {
         this(1);
     }
 
     public UrlMultiResourceDownloader(final int workerLimit) {
-        this.urls = new ArrayList<>();
-        this.worker = Executors.newFixedThreadPool(workerLimit);
+        if (workerLimit < 1) {
+            throw InvalidDownloadConfigurationException.invalidWorkerLimit();
+        }
+
+        this.workerLimit = workerLimit;
     }
 
-    public void setUrlMultiResourceContext(UrlMultiResourceContext urlMultiResourceContext) {
-        if (urlMultiResourceContext.start < 0 || urlMultiResourceContext.end < urlMultiResourceContext.start) {
-            throw new InvalidResourceContextException("start는 0보다 커야하며 end 는 start 보다 같거나 커야합니다.");
-        }
-        this.urlMultiResourceContext = urlMultiResourceContext;
-        for (int i = urlMultiResourceContext.start; i <= urlMultiResourceContext.end; i++) {
-            String url = urlMultiResourceContext.beforeUrl
-                    + (urlMultiResourceContext.format != null ? String.format(urlMultiResourceContext.format, i) : i)
-                    + (urlMultiResourceContext.afterUrl != null ? urlMultiResourceContext.afterUrl : "");
-            urls.add(url);
-            log.info("리스트 URL 추가 : {}", url);
-        }
-    }
-
-    public List<String> download() {
-        if (urls.size() == 0) {
-            log.info("URL 리스트 0, download 종료");
-            return Collections.emptyList();
+    public void setUrlMultiResourceContext(UrlMultiResourceContext context) {
+        if (context == null || context.start < 0 || context.end < context.start
+                || context.beforeUrl == null || context.beforeUrl.isBlank()
+                || context.downloadPath == null || context.downloadPath.isBlank()) {
+            throw InvalidDownloadConfigurationException.invalidBatchContext();
         }
 
-        List<String> failList = new ArrayList<>();
-        List<Callable<Boolean>> workList = new ArrayList<>();
-
-        for (int i = urlMultiResourceContext.start; i <= urlMultiResourceContext.end; i++) {
-            String url = urls.get(i);
-            String path = urlMultiResourceContext.downloadPath;
-            String fileName = i + urlMultiResourceContext.afterUrl;
-            workList.add(() -> download(url, path, fileName, failList));
+        String suffix = fileSuffix(context);
+        if (suffix.contains("/") || suffix.contains("\\") || suffix.contains(":")) {
+            throw InvalidDownloadConfigurationException.invalidFileSuffix();
         }
 
         try {
-            worker.invokeAll(workList);
-        } catch (InterruptedException e) {
-            log.error("worker error", e);
-        } finally {
-            worker.shutdown();
+            Path.of(context.downloadPath);
+            Path.of("0" + suffix);
+        } catch (IllegalArgumentException e) {
+            throw InvalidDownloadConfigurationException.invalidBatchPath(e);
         }
-        return failList;
+
+        try {
+            resourceUrl(context, context.start);
+        } catch (IllegalArgumentException e) {
+            throw InvalidDownloadConfigurationException.invalidNumberFormat(e);
+        }
+
+        this.urlMultiResourceContext = context;
     }
 
     /**
-     * 현재 디렉토리 내의 여러개의 .ext 파일을 하나로 뭉칩니다.
-     * 결과물은 output.ext 입니다.
-     * 단순 병합이기에 분할 알고리즘이 다른 경우 사용 할 수 없습니다.
-     * @param extension extension
+     * 실패한 URL을 리소스 번호 순으로 반환합니다. 작업이 중단되면 남은 작업을 취소하고
+     * 호출 스레드의 인터럽트 상태를 복원합니다.<br>
+     * Returns failed URLs ordered by their resource number. On interruption,
+     * cancels the remaining work and restores the caller's interrupt status.
+     *
+     * @throws JavaUtilsException 일괄 작업이 중단되거나 작업 스레드에서 예상치 못한 오류가 발생한 경우<br>
+     *     if the batch is interrupted or a worker fails unexpectedly
      */
-    public void mergeCommand(final String extension) {
-        String path = urlMultiResourceContext.downloadPath.replace("\\", "/");
-        String command = "cmd /c cd " + path + " & " + "copy /b *." + extension + " output." + extension;
-        try {
-            Runtime.getRuntime().exec(command);
-        } catch (Exception e) {
-            log.error("mergeCommand error", e);
+    public List<String> download() {
+        UrlMultiResourceContext context = urlMultiResourceContext;
+        if (context == null) {
+            return List.of();
         }
-    }
 
-    private boolean download(String url, String path, String fileName, List<String> failList) {
+        int workerCount = (int) Math.min(workerLimit, (long) context.end - context.start + 1);
+        AtomicLong nextNumber = new AtomicLong(context.start);
+        Path directory = Path.of(context.downloadPath);
+        List<Callable<Map<Integer, String>>> tasks = new ArrayList<>(workerCount);
+        for (int i = 0; i < workerCount; i++) {
+            tasks.add(() -> downloadRemaining(context, directory, nextNumber));
+        }
+
+        ExecutorService worker = Executors.newFixedThreadPool(workerCount);
+
         try {
-            FileOutputStream fileOutputStream = new FileOutputStream(path + fileName);
-            InputStream inputStream = new URL(url).openStream();
-
-            int size = 1048576; // 1MB
-            byte[] buff = new byte[size];
-            float buffSize;
-            float downloadSize = 0;
-
-            while ((buffSize = inputStream.read(buff)) > 0) {
-                System.out.flush();
-                downloadSize = downloadSize + (buffSize / size);
-                fileOutputStream.write(buff, 0, (int) buffSize);
+            Map<Integer, String> failures = new TreeMap<>();
+            for (Future<Map<Integer, String>> result : worker.invokeAll(tasks)) {
+                failures.putAll(result.get());
             }
-            fileOutputStream.close();
-            inputStream.close();
-            log.info(" {} -> 성공", fileName);
-            return true;
-        } catch (Exception e) {
-            log.error("{} -> 실패, 사유 {}", fileName, e.getLocalizedMessage());
-            failList.add(url);
-            return false;
+            return new ArrayList<>(failures.values());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw FileOperationInterruptedException.downloadBatch(e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof Error error) {
+                throw error;
+            }
+            throw DownloadException.workerFailed(e.getCause());
+        } finally {
+            worker.shutdownNow();
         }
     }
 
+    private Map<Integer, String> downloadRemaining(UrlMultiResourceContext context, Path directory,
+                                                   AtomicLong nextNumber) {
+        Map<Integer, String> failures = new TreeMap<>();
+        String suffix = fileSuffix(context);
+        while (!Thread.currentThread().isInterrupted()) {
+            long number = nextNumber.getAndIncrement();
+            if (number > context.end) {
+                break;
+            }
+            String url = resourceUrl(context, (int) number);
+
+            try {
+                Path file = directory.resolve(number + suffix);
+                new UrlResourceDownloader(file.toString()).downloadOrThrow(url);
+            } catch (JavaUtilsException e) {
+                failures.put((int) number, url);
+                log.warn(JavaUtilsException.message("download.batch.resource.failed", number), e);
+            }
+        }
+        return failures;
+    }
+
+    private static String resourceUrl(UrlMultiResourceContext context, int number) {
+        String identifier = context.format == null ? Integer.toString(number)
+            : String.format(Locale.ROOT, context.format, number);
+        return context.beforeUrl + identifier + (context.afterUrl == null ? "" : context.afterUrl);
+    }
+
+    private static String fileSuffix(UrlMultiResourceContext context) {
+        return context.afterUrl == null ? "" : context.afterUrl.split("[?#]", 2)[0];
+    }
+
+    public void mergeCommand(final String extension) {
+        try {
+            merge(extension);
+        } catch (JavaUtilsException e) {
+            log.error(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 조건에 맞는 파일을 output.extension에 이어 붙입니다. 숫자로 된 이름은 숫자순으로 먼저 병합하고,
+     * 나머지 이름은 사전순으로 처리합니다.<br>
+     * Concatenates matching files into output.extension. Numeric names come
+     * first in numeric order, followed by other names in lexicographic order.
+     *
+     * @throws JavaUtilsException 다운로드 설정이나 확장자가 잘못되었거나 병합에 실패한 경우<br>
+     *     if the context or extension is invalid, or merging fails
+     */
+    public Path merge(final String extension) {
+        UrlMultiResourceContext context = urlMultiResourceContext;
+        if (context == null) {
+            throw FileMergeException.missingContext();
+        }
+        if (extension == null || !extension.matches("[a-zA-Z0-9_-]+")) {
+            throw FileMergeException.invalidExtension();
+        }
+
+        String suffix = "." + extension;
+        Path directory = Path.of(context.downloadPath);
+        Path target = directory.resolve("output" + suffix);
+        List<Path> files;
+
+        try (Stream<Path> entries = Files.list(directory)) {
+            files = entries
+                .filter(path -> Files.isRegularFile(path) && !path.equals(target))
+                .filter(path -> path.getFileName().toString().endsWith(suffix))
+                .sorted(Comparator.<Path, BigInteger>comparing(path -> fileNumber(path, suffix),
+                        Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(path -> path.getFileName().toString()))
+                .collect(Collectors.toList());
+        } catch (IOException | UncheckedIOException | SecurityException e) {
+            throw FileMergeException.failed(e);
+        }
+
+        if (files.isEmpty()) {
+            throw FileMergeException.missingFiles(extension);
+        }
+
+        try {
+            return StagedFile.write(target, output -> {
+                for (Path file : files) {
+                    Files.copy(file, output);
+                }
+                return target;
+            });
+        } catch (IOException | SecurityException e) {
+            throw FileMergeException.failed(e);
+        }
+    }
+
+    private static BigInteger fileNumber(Path path, String suffix) {
+        String name = path.getFileName().toString();
+        String stem = name.substring(0, name.length() - suffix.length());
+        return NUMBER.matcher(stem).matches() ? new BigInteger(stem) : null;
+    }
+
+    /**
+     * 번호가 붙은 리소스의 URL 패턴, 범위, 저장 경로를 정의합니다.<br>
+     * Defines the URL pattern, number range, and output path for numbered resources.
+     */
     @Getter
     @Builder
     public static class UrlMultiResourceContext {
 
         private final String beforeUrl;
-
         private final String afterUrl;
-
         private final String format;
-
         private final int start;
-
         private final int end;
-
         private final String downloadPath;
     }
 }

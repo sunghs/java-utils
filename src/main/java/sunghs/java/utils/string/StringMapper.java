@@ -1,95 +1,52 @@
 package sunghs.java.utils.string;
 
+import sunghs.java.utils.exception.JavaUtilsException;
+
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 문자열 내에 있는 ${key}로 된 매핑 규칙을 ValueMap의 key로 value를 가져와 치환합니다.
- *
- * @author https://sunghs.tistory.com
- * @see <a href="https://github.com/sunghs/java-utils">source</a>
+ * 자리표시자를 한 번씩 치환하며, 치환값은 입력된 문자 그대로 삽입합니다.<br>
+ * Substitutes placeholders once, treating replacement values as literal text.
  */
 public class StringMapper {
 
     public static final String MAPPING_PREFIX = "${";
-
     public static final String MAPPING_SUFFIX = "}";
-
     public static final String EMPTY_STRING = "";
-
     public static final String MAPPING_PATTERN = "(\\$\\{)([a-zA-Z0-9]*)(})";
 
-    static class Cursor {
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([^{}]*)}");
+    private static final Pattern ALPHANUMERIC_PLACEHOLDER = Pattern.compile(MAPPING_PATTERN);
 
-        private int s;
-
-        private int e;
-
-        void setS(int s) {
-            this.s = s;
-        }
-
-        void setE(int e) {
-            this.e = e;
-        }
-
-        int getS() {
-            return this.s;
-        }
-
-        int getE() {
-            return this.e;
-        }
-    }
-
-    private static Cursor find(String source, int offset) {
-        int sid = source.indexOf(MAPPING_PREFIX, offset);
-        int eid = source.indexOf(MAPPING_SUFFIX, offset);
-
-        Cursor csr = new Cursor();
-        csr.setS(sid);
-        csr.setE(eid);
-        return csr;
-    }
-
+    /**
+     * 중괄호를 제외한 모든 문자를 키에 사용할 수 있습니다.<br>
+     * Supports keys containing any character except curly braces.
+     */
     public static String doReplace(final String str, final Map<String, String> map) {
-        int offset = 0;
-        String replaced = str;
-
-        while (true) {
-            Cursor csr = find(replaced, offset);
-            int s = csr.getS();
-            int e = csr.getE();
-            if (s < 0 || e < 0) {
-                break;
-            } else {
-                String key = replaced.substring(s + MAPPING_PREFIX.length(), e);
-                String value = (map.get(key) == null ? EMPTY_STRING : map.get(key));
-
-                int vLen = value.length();
-                int oLen = MAPPING_PREFIX.length() + key.length() + MAPPING_SUFFIX.length();
-                int diff = vLen - oLen;
-
-                replaced = replaced.replace(MAPPING_PREFIX + key + MAPPING_SUFFIX, value);
-                offset = e + diff;
-            }
-        }
-        return replaced;
+        return replace(PLACEHOLDER.matcher(JavaUtilsException.requireNonNull(str, "str")), map, 1);
     }
 
+    /**
+     * 공개된 영문·숫자 패턴과 일치하는 키를 지원합니다.<br>
+     * Supports keys matching the public alphanumeric pattern.
+     */
     public static String doReplaceWithRegEx(final String str, final Map<String, String> map) {
-        Pattern pattern = Pattern.compile(MAPPING_PATTERN);
-        Matcher matcher = pattern.matcher(str);
-        String replaced = str;
+        return replace(ALPHANUMERIC_PLACEHOLDER.matcher(JavaUtilsException.requireNonNull(str, "str")), map, 2);
+    }
 
+    private static String replace(Matcher matcher, Map<String, String> map, int keyGroup) {
+        JavaUtilsException.requireNonNull(map, "map");
+
+        StringBuilder result = new StringBuilder();
         while (matcher.find()) {
-            String prefix = matcher.group(1);
-            String key = matcher.group(2);
-            String suffix = matcher.group(3);
-            String value = (map.get(key) == null ? EMPTY_STRING : map.get(key));
-            replaced = replaced.replace(prefix + key + suffix, value);
+            String value = Objects.toString(map.get(matcher.group(keyGroup)), EMPTY_STRING);
+            matcher.appendReplacement(result, Matcher.quoteReplacement(value));
         }
-        return replaced;
+
+        return matcher.appendTail(result)
+            .toString();
     }
 }
