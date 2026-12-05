@@ -35,6 +35,7 @@ Windows에서는 `./gradlew.bat build`, macOS와 Linux에서는 `./gradlew build
 | 문자열 | [문자열 자리표시자 치환](documents/string-mapper.md) | `StringMapper` | 문자열의 자리표시자를 맵에 들어 있는 값으로 치환합니다. |
 | 자료구조 | [동시성 링 버퍼](documents/ring-buffer.md) | `ConcurrentRingBuffer` | 고정 용량의 스레드 안전 FIFO 버퍼로 항목을 추가하고 꺼냅니다. |
 | 검증 | [키 기반 중복 제거](documents/deduplication.md) | `DeduplicationUtils` | 키별 첫 번째 항목을 남기고 입력 순서를 보존합니다. |
+| 검증 | [데이터 정합성 검증](documents/reconciliation.md) | `Reconciler` | 두 입력을 키로 연결해 일치·변경·한쪽에만 있는 행·중복·필드 차이와 통계를 확인합니다. |
 | 공통 | [예외 처리](documents/exceptions.md) | `JavaUtilsException` | 기능별 예외 타입과 오류 코드로 실패를 처리합니다. |
 
 ---
